@@ -175,7 +175,7 @@ def _limpiar_sobre(texto):
 
 def _abrir_libro_de_calificaciones(pagina, id_curso: str, notificar) -> bool:
     """Deja la página en la vista de lista del libro, con todo ya cargado."""
-    pagina.goto(f"{URL_BLACKBOARD}ultra/courses/{id_curso}/grades?gradebookView=list")
+    pagina.goto(f"{URL_BLACKBOARD}ultra/courses/{id_curso}/grades?gradebookView=list", wait_until="domcontentloaded", timeout=60_000)
     _esperar_carga_de_pagina(pagina)
 
     try:

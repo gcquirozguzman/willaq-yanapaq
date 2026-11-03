@@ -292,7 +292,7 @@ def obtener_cursos_activos(notificar=None, info_actualizacion=None) -> list:
 
         pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
         pagina.set_viewport_size({"width": ANCHO_VENTANA, "height": ALTO_VENTANA})
-        pagina.goto(URL_BLACKBOARD)
+        pagina.goto(URL_BLACKBOARD, wait_until="domcontentloaded", timeout=60_000)
         _esperar_carga_de_pagina(pagina)
 
         _hacer_clic_en_boton_ingreso(pagina, notificar)
@@ -303,7 +303,7 @@ def obtener_cursos_activos(notificar=None, info_actualizacion=None) -> list:
             contexto.close()
             return []
 
-        pagina.goto(URL_CURSOS)
+        pagina.goto(URL_CURSOS, wait_until="domcontentloaded", timeout=60_000)
         _esperar_carga_de_pagina(pagina)
 
         cursos = _extraer_cursos_activos(pagina, notificar)

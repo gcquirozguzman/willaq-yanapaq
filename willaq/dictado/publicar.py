@@ -192,7 +192,7 @@ def _abrir_lista_de_sesiones(pagina, id_curso: str, notificar):
     Devuelve el frame de esa lista, o None si no se pudo llegar (avisando
     en qué paso falló, en vez de fallar en silencio).
     """
-    pagina.goto(f"{URL_BLACKBOARD}ultra/courses/{id_curso}/outline")
+    pagina.goto(f"{URL_BLACKBOARD}ultra/courses/{id_curso}/outline", wait_until="domcontentloaded", timeout=60_000)
     _esperar_carga_de_pagina(pagina)
     _cerrar_modal_anuncios_nuevos(pagina, notificar)
 
@@ -424,7 +424,7 @@ def _iniciar_sesion_blackboard(playwright, notificar):
         headless=not MOSTRAR_NAVEGADOR,
     )
     pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
-    pagina.goto(URL_BLACKBOARD)
+    pagina.goto(URL_BLACKBOARD, wait_until="domcontentloaded", timeout=60_000)
     _esperar_carga_de_pagina(pagina)
     _hacer_clic_en_boton_ingreso(pagina, notificar)
     _esperar_carga_de_pagina(pagina)

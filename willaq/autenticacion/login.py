@@ -315,7 +315,7 @@ def ejecutar_login(
         )
 
         pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
-        pagina.goto(URL_BLACKBOARD)
+        pagina.goto(URL_BLACKBOARD, wait_until="domcontentloaded", timeout=60_000)
         _esperar_carga_de_pagina(pagina)
 
         _hacer_clic_en_boton_ingreso(pagina, notificar)
