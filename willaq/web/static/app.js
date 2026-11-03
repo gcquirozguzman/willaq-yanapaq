@@ -1667,7 +1667,7 @@ Profesor ${nombreFirmaDocente()}`;
 
 // Título corto del anuncio, según el formato pedido.
 function tituloAnuncio(tipo, numeroSemana) {
-  return tipo === "Inicio" ? `INICIO SEMANA ${numeroSemana} 🚀🌐` : `CIERRE DE SEMANA ${numeroSemana} ✅🎉`;
+  return tipo === "Inicio" ? `INICIO DE SEMANA ${numeroSemana} 🚀🌐` : `CIERRE DE SEMANA ${numeroSemana} ✅🎉`;
 }
 
 // Mensaje de la base (20 para inicio, 20 para fin), usado en orden según el
