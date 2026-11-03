@@ -12,6 +12,38 @@ que corre Playwright.
 import threading
 
 
+def mensaje_amigable(error):
+    """Traduce errores técnicos (de Playwright, en inglés) a un texto que el
+    docente entienda. El detalle técnico original sigue quedando en los logs.
+
+    Se aplica al armar cada snapshot, así cubre todas las acciones del panel.
+    """
+    if not error or not isinstance(error, str):
+        return error
+    texto = error.lower()
+    if "timeout" in texto and "exceeded" in texto:
+        return (
+            "Blackboard está tardando demasiado en responder (la página no cargó a tiempo). "
+            "No es un problema de tu computadora ni del panel: espera unos minutos e inténtalo de nuevo."
+        )
+    if "target page, context or browser has been closed" in texto or "browser has been closed" in texto:
+        return "El navegador que usa el panel se cerró antes de terminar. Inténtalo de nuevo."
+    if "net::err_" in texto:
+        return "No se pudo conectar con Blackboard. Revisa tu conexión a internet e inténtalo de nuevo."
+    if "call log:" in texto or "locator." in texto or "page." in texto:
+        return (
+            "Blackboard no respondió como se esperaba y no se pudo completar la acción. "
+            "Inténtalo de nuevo en unos minutos."
+        )
+    return error
+
+
+def _resultado_amigable(resultado):
+    if isinstance(resultado, dict) and resultado.get("error"):
+        return {**resultado, "error": mensaje_amigable(resultado["error"])}
+    return resultado
+
+
 class EstadoLogin:
     """Guarda el progreso del login mientras corre en un hilo aparte."""
 
@@ -85,8 +117,8 @@ class EstadoLogin:
                 "en_progreso": self.en_progreso,
                 "logs": list(self.logs),
                 "fase": self.fase,
-                "resultado": self.resultado,
-                "error": self.error,
+                "resultado": _resultado_amigable(self.resultado),
+                "error": mensaje_amigable(self.error),
                 "nombre_docente": self.nombre_docente,
                 "tiene_avatar": self.tiene_avatar,
             }
@@ -148,9 +180,9 @@ class EstadoCursos:
                 "en_progreso": self.en_progreso,
                 "logs": list(self.logs),
                 "fase": self.fase,
-                "resultado": self.resultado,
+                "resultado": _resultado_amigable(self.resultado),
                 "cursos": list(self.cursos),
-                "error": self.error,
+                "error": mensaje_amigable(self.error),
                 "obtenido_en": self.obtenido_en,
             }
 
@@ -216,8 +248,8 @@ class EstadoTarea:
                 "en_progreso": self.en_progreso,
                 "logs": list(self.logs),
                 "fase": self.fase,
-                "resultado": self.resultado,
-                "error": self.error,
+                "resultado": _resultado_amigable(self.resultado),
+                "error": mensaje_amigable(self.error),
                 "total": self.total,
                 "procesados": self.procesados,
             }
@@ -283,8 +315,8 @@ class EstadoLoginGestionDocente:
                 "en_progreso": self.en_progreso,
                 "logs": list(self.logs),
                 "fase": self.fase,
-                "resultado": self.resultado,
-                "error": self.error,
+                "resultado": _resultado_amigable(self.resultado),
+                "error": mensaje_amigable(self.error),
                 "sesion_activa": self.sesion_activa,
             }
 
