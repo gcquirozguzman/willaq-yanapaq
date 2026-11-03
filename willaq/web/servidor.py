@@ -48,6 +48,7 @@ from willaq.cursos.listar import (
 )
 from willaq.dictado.feriados import guardar_feriados, obtener_feriados
 from willaq.dictado.publicar import eliminar_sesiones_en_blackboard, generar_sesiones_en_blackboard
+from willaq.dictado.teams import generar_sesiones_en_teams
 from willaq.dictado.reprogramaciones import (
     guardar_reprogramacion,
     obtener_reprogramaciones_curso,
@@ -864,15 +865,25 @@ def _generar_anuncios_en_blackboard_en_hilo(id_curso, anuncios, eliminar_existen
 
 
 def _generar_sesiones_en_blackboard_en_hilo(id_curso, sesiones):
-    """Corre la creación de sesiones de Collaborate en un hilo aparte."""
+    """Corre la creación de sesiones en un hilo aparte.
+
+    Primero intenta con Blackboard Collaborate; si el curso no lo tiene
+    (algunos cursos ya solo tienen Class for Teams), las crea en Teams (ver
+    willaq/dictado/teams.py). El docente no tiene que elegir nada.
+    """
 
     def notificar(mensaje):
         estado_generar_sesiones.agregar_log(mensaje)
-        if mensaje.startswith("Creando sesión de Collaborate:"):
+        if mensaje.startswith(("Creando sesión de Collaborate:", "Agregando sesión de Teams:")):
             estado_generar_sesiones.incrementar_procesados()
 
     try:
         resultado = generar_sesiones_en_blackboard(id_curso, sesiones, notificar=notificar)
+        resultado["destino"] = "Blackboard Collaborate"
+        if resultado.get("sin_collaborate"):
+            notificar("Este curso no tiene Blackboard Collaborate; se crearán en Class for Teams.")
+            resultado = generar_sesiones_en_teams(id_curso, sesiones, notificar=notificar)
+            resultado["destino"] = "Class for Teams"
         estado_generar_sesiones.marcar_terminado(resultado=resultado)
     except Exception as error:
         estado_generar_sesiones.agregar_log(f"[ERROR] Ocurrió un problema inesperado: {error}")

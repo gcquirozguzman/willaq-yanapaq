@@ -3234,9 +3234,12 @@ async function generarSesionesEnBlackboard() {
     return;
   }
 
+  // No se pregunta dónde: el servidor usa Blackboard Collaborate si el
+  // curso lo tiene y, si no, Class for Teams (ver willaq/web/servidor.py).
   const confirmado = await confirmarGenerarEnBlackboard(
-    `Esto creará ${sesionesAGenerar.length} sesión(es) reales de Blackboard Collaborate, en el curso ` +
-      `"${cursoInfo.nombre}", desde hoy en adelante. ¿Deseas continuar?`
+    `Esto creará ${sesionesAGenerar.length} sesión(es) reales en el curso "${cursoInfo.nombre}", ` +
+      `desde hoy en adelante: en Blackboard Collaborate si el curso lo tiene, o si no en Class for Teams. ` +
+      `¿Deseas continuar?`
   );
   if (!confirmado) {
     return;
@@ -3245,7 +3248,7 @@ async function generarSesionesEnBlackboard() {
   botonGenerarSesionesEnBlackboard.disabled = true;
   const textoOriginal = botonGenerarSesionesEnBlackboard.textContent;
   botonGenerarSesionesEnBlackboard.textContent = "Generando...";
-  textoCargandoSesionesBlackboard.textContent = "Creando sesiones en Blackboard, esto puede tardar varios minutos...";
+  textoCargandoSesionesBlackboard.textContent = "Creando sesiones, esto puede tardar varios minutos...";
 
   try {
     const resultado = await ejecutarTareaDeFondo(
@@ -3257,11 +3260,15 @@ async function generarSesionesEnBlackboard() {
     );
 
     if (resultado.estado === "error") {
-      mostrarResultadoBlackboard("No se pudo generar", resultado.error || "No se pudo generar las sesiones en Blackboard.");
+      mostrarResultadoBlackboard("No se pudo generar", resultado.error || "No se pudo generar las sesiones.");
       return;
     }
 
-    let mensajeResultado = `Se crearon ${resultado.publicados} de ${sesionesAGenerar.length} sesión(es) de Collaborate en Blackboard.`;
+    const nombreDestino = resultado.destino || "Blackboard";
+    let mensajeResultado = `Se crearon ${resultado.publicados} de ${sesionesAGenerar.length} sesión(es) en ${nombreDestino}.`;
+    if (resultado.omitidos) {
+      mensajeResultado += ` ${resultado.omitidos} ya estaban programadas y se omitieron.`;
+    }
     if (resultado.fallidos && resultado.fallidos.length > 0) {
       mensajeResultado += ` No se pudieron publicar: ${resultado.fallidos.join(", ")}.`;
     }

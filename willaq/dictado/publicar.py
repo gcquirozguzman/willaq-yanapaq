@@ -137,6 +137,33 @@ def _cerrar_modal_anuncios_nuevos(pagina, notificar):
         notificar(f"[AVISO] No se pudo cerrar el modal de anuncios nuevos: {error}")
 
 
+MENSAJE_SIN_COLLABORATE = "Este curso no tiene Blackboard Collaborate."
+
+
+def _curso_tiene_collaborate(pagina, id_curso: str) -> bool:
+    """Indica si la página de contenido del curso tiene Blackboard Collaborate.
+
+    Algunos cursos ya no lo tienen y solo traen "Class" / "Launch Class"
+    (Class for Teams, ver willaq/dictado/teams.py); otros tienen los dos.
+    Se espera a que aparezca cualquiera de los dos (los pinta el mismo
+    bloque de "detalles" del curso) y luego se mira si está Collaborate.
+    """
+    pagina.goto(
+        f"{URL_BLACKBOARD}ultra/courses/{id_curso}/outline",
+        wait_until="domcontentloaded",
+        timeout=60_000,
+    )
+    cualquiera = pagina.locator(
+        f"{SELECTOR_BOTON_OPCIONES_COLLAB}, button.detail-item:has-text('Launch Class')"
+    )
+    try:
+        cualquiera.first.wait_for(state="visible", timeout=30_000)
+    except Exception:
+        pass
+    pagina.wait_for_timeout(1_500)
+    return pagina.locator(SELECTOR_BOTON_OPCIONES_COLLAB).count() > 0
+
+
 def _formatear_fecha_collaborate(fecha_iso: str) -> str:
     """Convierte 'YYYY-MM-DD' al formato 'D/M/AA' que espera Collaborate."""
     anio, mes, dia = fecha_iso.split("-")
@@ -437,6 +464,18 @@ def generar_sesiones_en_blackboard(id_curso: str, sesiones: list, notificar=None
                 "error": "No hay una sesión activa. Inicia sesión primero.",
                 "publicados": 0,
                 "fallidos": [],
+            }
+
+        if not _curso_tiene_collaborate(pagina, id_curso):
+            contexto.close()
+            # 'sin_collaborate' le indica a quien llama que pruebe con Class for
+            # Teams (ver willaq/dictado/teams.py y willaq/web/servidor.py).
+            return {
+                "estado": "error",
+                "error": MENSAJE_SIN_COLLABORATE,
+                "publicados": 0,
+                "fallidos": [],
+                "sin_collaborate": True,
             }
 
         for sesion in sesiones:
