@@ -35,6 +35,7 @@ from willaq.notas.guardado import obtener_notas_de_curso
 from willaq.autenticacion.gestion_docente import (
     SEGUNDOS_ENTRE_PASOS,
     _abrir_aplicativo_academico,
+    abrir_contexto_con_perfil,
     _abrir_registro_de_notas_en_pagina,
     _entrar_al_portal,
     _esperar_carga_de_pagina,
@@ -837,11 +838,9 @@ def _llegar_hasta_los_tipos(pagina, curso, notificar, cancelado, marcar_esperand
     Devuelve {"estado": "ok"|"credenciales"|"error", "tipos": [...],
     "error": "..."}.
     """
-    guardadas = credenciales.cargar()
-    if guardadas is None:
-        notificar("[AVISO] Falta guardar tu usuario y contraseña de Gestión Docente.")
-        notificar('        Hazlo con "Iniciar sesión" en la tarjeta de sesiones.')
-        return {"estado": "sin_credenciales", "tipos": []}
+    # Solo hacen falta si el portal volviera a pedir su formulario propio:
+    # hoy se entra con Microsoft ("Soy Docente"), con el perfil de Blackboard.
+    guardadas = credenciales.cargar() or {"usuario": "", "clave": ""}
 
     codigo = _codigo_de_asignatura(curso)
     if not codigo:
@@ -849,7 +848,7 @@ def _llegar_hasta_los_tipos(pagina, curso, notificar, cancelado, marcar_esperand
 
     notificar("Abriendo Gestión Docente...")
     resultado = _entrar_al_portal(pagina, guardadas["usuario"], guardadas["clave"], notificar)
-    if resultado == "credenciales":
+    if resultado == "credenciales" and guardadas["usuario"]:
         credenciales.olvidar()
         notificar("[AVISO] El portal rechazó el usuario o la contraseña guardados.")
         return {"estado": "credenciales", "tipos": []}
@@ -941,10 +940,10 @@ def obtener_datos_del_curso(curso: dict, notificar=None, cancelado=None, marcar_
     marcar_esperando_token = marcar_esperando_token or (lambda: None)
 
     with sync_playwright() as playwright:
-        navegador = playwright.chromium.launch(headless=False)
-        contexto = navegador.new_context(no_viewport=True)
+        navegador = abrir_contexto_con_perfil(playwright, headless=False)
+        contexto = navegador
         try:
-            pagina = contexto.new_page()
+            pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
             recorrido = _llegar_hasta_los_tipos(
                 pagina, curso, notificar, cancelado, marcar_esperando_token
             )
@@ -1020,10 +1019,10 @@ def escribir_notas_en_portal(
     al_quedar_listo = al_quedar_listo or (lambda resultado: None)
 
     with sync_playwright() as playwright:
-        navegador = playwright.chromium.launch(headless=False)
-        contexto = navegador.new_context(no_viewport=True)
+        navegador = abrir_contexto_con_perfil(playwright, headless=False)
+        contexto = navegador
         try:
-            pagina = contexto.new_page()
+            pagina = contexto.pages[0] if contexto.pages else contexto.new_page()
             recorrido = _llegar_hasta_los_tipos(
                 pagina, curso, notificar, cancelado, marcar_esperando_token
             )

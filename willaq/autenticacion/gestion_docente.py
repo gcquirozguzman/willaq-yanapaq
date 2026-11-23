@@ -33,8 +33,10 @@ import unicodedata
 from playwright.sync_api import sync_playwright
 
 from willaq.autenticacion import credenciales
+from willaq.autenticacion.login import _parece_pantalla_de_login
 from willaq.config import (
     DIR_DATOS,
+    DIR_PERFIL_NAVEGADOR,
     MOSTRAR_NAVEGADOR,
     URL_GESTION_DOCENTE,
     URL_GESTION_DOCENTE_REGISTRO_NOTAS,
@@ -44,6 +46,16 @@ from willaq.config import (
 SELECTOR_USUARIO = "#logUPN_UserName"
 SELECTOR_CLAVE = "#logUPN_Password"
 SELECTOR_BOTON_INGRESAR = "#logUPN_LoginButton"
+
+# Desde nov. 2026 la portada ya no muestra el formulario de arriba: muestra
+# dos botones, "Soy Docente" (inicio de sesión de Microsoft, el mismo de
+# Blackboard) y "Soy Administrativo". Confirmado con el HTML real:
+# <input type="submit" id="btnLoginEntraId" value="Soy Docente">.
+# Si el navegador ya tiene la sesión de Microsoft (el perfil persistente de
+# Blackboard, DIR_PERFIL_NAVEGADOR), el clic pasa solo hasta el escritorio
+# de aplicativos; si no, Microsoft pide correo/clave/MFA en la ventana.
+SELECTOR_BOTON_SOY_DOCENTE = "#btnLoginEntraId"
+SEGUNDOS_MAXIMOS_ESPERA_MICROSOFT = 600
 
 # Dónde avisa el portal de que no aceptó el usuario o la contraseña.
 # Comprobado enviando el formulario con un usuario inventado: no usa el
@@ -249,7 +261,7 @@ def _asentar_despues_del_login(pagina, notificar) -> str:
     return "ok"
 
 
-def _entrar_al_portal(pagina, usuario: str, clave: str, notificar) -> str:
+def _entrar_al_portal(pagina, usuario: str, clave: str, notificar, ventana_visible: bool = True) -> str:
     """Abre el portal y, si pide login, lo hace con las credenciales dadas.
 
     Devuelve "ok", "credenciales" o "error", igual que _iniciar_sesion_en_pagina.
@@ -261,11 +273,72 @@ def _entrar_al_portal(pagina, usuario: str, clave: str, notificar) -> str:
         return "error"
     _esperar_carga_de_pagina(pagina)
 
+    if pagina.locator(SELECTOR_BOTON_SOY_DOCENTE).count() > 0:
+        return _entrar_con_microsoft(pagina, notificar, ventana_visible)
+
     if not _hay_formulario_de_login(pagina):
         return "ok"
 
+    if not usuario or not clave:
+        notificar("[AVISO] El portal pide usuario y contraseña y no hay ninguno guardado.")
+        return "credenciales"
+
     notificar("Iniciando sesión en Gestión Docente...")
     return _iniciar_sesion_en_pagina(pagina, usuario, clave, notificar)
+
+
+def _entrar_con_microsoft(pagina, notificar, ventana_visible: bool = True) -> str:
+    """Pulsa "Soy Docente" y espera a volver al portal ya con sesión.
+
+    Con la sesión de Microsoft del perfil de Blackboard, Microsoft devuelve
+    al portal sin pedir nada. Si la pide, el docente la completa en la
+    ventana y aquí solo se espera a que salga de esa pantalla.
+    """
+    notificar('Entrando con tu cuenta de Microsoft ("Soy Docente")...')
+    try:
+        pagina.click(SELECTOR_BOTON_SOY_DOCENTE)
+    except Exception as error:
+        notificar(f'[ERROR] No se pudo pulsar "Soy Docente": {error}')
+        return "error"
+
+    avisado = False
+    intentos = int(SEGUNDOS_MAXIMOS_ESPERA_MICROSOFT / SEGUNDOS_ENTRE_SONDEOS)
+    for _ in range(intentos):
+        time.sleep(SEGUNDOS_ENTRE_SONDEOS)
+        # Se lee la dirección del propio documento y no pagina.url: tras la
+        # vuelta de Microsoft (un POST de SAML), pagina.url a veces se queda
+        # en login.microsoftonline.com con el escritorio del portal ya
+        # cargado. Visto en vivo. Mientras navega, evaluate puede fallar.
+        try:
+            url = pagina.evaluate("location.href") or ""
+        except Exception:
+            continue
+        if _parece_pantalla_de_login(url):
+            if not ventana_visible:
+                notificar("[AVISO] Microsoft pide iniciar sesión. Inicia sesión en Blackboard primero.")
+                return "error"
+            if not avisado:
+                notificar("[AVISO] Microsoft pide iniciar sesión: complétalo en la ventana.")
+                avisado = True
+            continue
+        if "gestiondocente" in url.lower() and pagina.locator(SELECTOR_BOTON_SOY_DOCENTE).count() == 0:
+            _esperar_carga_de_pagina(pagina)
+            time.sleep(SEGUNDOS_ENTRE_PASOS)
+            notificar("[OK] Se entró al portal.")
+            return "ok"
+
+    notificar("[AVISO] No se terminó de entrar con Microsoft a tiempo.")
+    return "error"
+
+
+def abrir_contexto_con_perfil(playwright, headless: bool = False):
+    """Abre el navegador con el perfil de Blackboard (trae la sesión de Microsoft)."""
+    DIR_PERFIL_NAVEGADOR.mkdir(parents=True, exist_ok=True)
+    return playwright.chromium.launch_persistent_context(
+        user_data_dir=str(DIR_PERFIL_NAVEGADOR),
+        headless=headless,
+        no_viewport=not headless,
+    )
 
 
 def _abrir_aplicativo_academico(pagina, notificar):
@@ -361,11 +434,13 @@ def probar_credenciales(usuario: str, clave: str, notificar=None) -> dict:
         return {"estado": "credenciales", "error": "Falta el usuario o la contraseña."}
 
     with sync_playwright() as playwright:
-        navegador = playwright.chromium.launch(headless=not MOSTRAR_NAVEGADOR_AL_PROBAR)
+        navegador = abrir_contexto_con_perfil(playwright, headless=not MOSTRAR_NAVEGADOR_AL_PROBAR)
         try:
-            pagina = navegador.new_page(no_viewport=MOSTRAR_NAVEGADOR_AL_PROBAR)
+            pagina = navegador.pages[0] if navegador.pages else navegador.new_page()
 
-            resultado = _entrar_al_portal(pagina, usuario, clave, notificar)
+            resultado = _entrar_al_portal(
+                pagina, usuario, clave, notificar, ventana_visible=MOSTRAR_NAVEGADOR_AL_PROBAR
+            )
             if resultado == "credenciales":
                 notificar("[AVISO] El portal no aceptó ese usuario o esa contraseña.")
                 return {"estado": "credenciales"}
