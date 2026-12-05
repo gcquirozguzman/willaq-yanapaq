@@ -87,8 +87,18 @@ ALTO_VENTANA = 3000
 SELECTOR_ENLACE_ELEMENTO = 'a[analytics-id="components.directives.grade.graderColumn.name.link"]'
 SELECTOR_TOGGLE_VISTA_LISTA = '[data-analytics-id="component.gradebook.view.toolbar.toggle-list"]'
 SELECTOR_BOTON_CARGAR_MAS = "button.load-more-items"
-SELECTOR_FILA_ALUMNO = ".submission-list-row[data-student-id]"
-SELECTOR_BOTON_PAGINA_SIGUIENTE = "button.js-pagination-page-up-button"
+# Dos diseños de la lista de alumnos: el viejo (filas .submission-list-row)
+# y el de tabla de Material UI que Blackboard puso a inicios de dic. 2026
+# (confirmado con el HTML real en "T2 - IAA" de ALED5471). Se aceptan los
+# dos porque el cambio puede no llegar a todos los cursos a la vez.
+SELECTOR_FILA_ALUMNO = (
+    ".submission-list-row[data-student-id], "
+    'tr[data-analytics-id="components.directives.grade.submission-list-row.tableDataRow"]'
+)
+SELECTOR_BOTON_PAGINA_SIGUIENTE = (
+    "button.js-pagination-page-up-button, "
+    'button[data-analytics-id$="pagination.pageUpButton"]'
+)
 SELECTOR_PLACEHOLDER_FILA = ".intersection-observable-placeholder"
 
 # Tipos de columna (los que Blackboard pone como etiqueta del ícono de cada
@@ -123,7 +133,31 @@ JS_LEER_ELEMENTOS = """
 JS_LEER_ALUMNOS = """
 (selectorFila) => {
   const limpiar = (el) => (el ? el.textContent.replace(/\\s+/g, ' ').trim() : null);
+  const PREFIJO = 'components.directives.grade.submission-list-row.tableDataRow';
   return Array.from(document.querySelectorAll(selectorFila)).map((fila) => {
+    if (fila.matches(`tr[data-analytics-id="${PREFIJO}"]`)) {
+      // Diseño nuevo (tabla de Material UI): cada celda trae su propio
+      // data-analytics-id. La nota está en el value de un <input> de solo
+      // lectura. data-submission-row-key solo existe en alumnos con
+      // entrega, así que el id de respaldo es el nombre.
+      const celda = (sufijo) => fila.querySelector(`td[data-analytics-id="${PREFIJO}.${sufijo}"]`);
+      const celdaAlumno = celda('student');
+      const celdaNota = celda('grade');
+      const nombre = celdaAlumno ? celdaAlumno.querySelector('bdi[title]') : null;
+      const campo = celdaNota ? celdaNota.querySelector('input[analytics-id$="gradePill.gradableContent.input"]') : null;
+      const alumno = nombre ? nombre.getAttribute('title').trim() : null;
+      return {
+        id: (celdaAlumno && celdaAlumno.getAttribute('data-submission-row-key')) || alumno,
+        alumno,
+        nota: (campo && campo.value.trim()) || null,
+        sobre: celdaNota ? limpiar(celdaNota.querySelector('.pill-points-possible')) : null,
+        estado_entrega: limpiar(celda('studentStatus')),
+        estado_nota: limpiar(celda('gradingStatus')),
+        actividad: celdaAlumno ? limpiar(celdaAlumno.querySelector('.username-subtext')) : null,
+        publicado: (limpiar(celda('post')) || '').toLowerCase() === 'publicado',
+        nota_automatica: celdaNota ? limpiar(celdaNota.querySelector('div.MuiTypography-root')) : null,
+      };
+    }
     // El estado de calificación ("Completado", "Nada para calificar") vive
     // en el mismo bloque que su propio encabezado para móvil; se clona el
     // bloque y se le quita el encabezado para quedarse solo con el valor.
@@ -152,6 +186,16 @@ JS_LEER_ALUMNOS = """
       nota_automatica: limpiar(fila.querySelector('.override-indicator')),
     };
   });
+}
+"""
+
+
+JS_FILAS_SIN_CASILLA_DE_NOTA = """
+() => {
+  const prefijo = 'components.directives.grade.submission-list-row.tableDataRow';
+  return Array.from(document.querySelectorAll(`tr[data-analytics-id="${prefijo}"]`)).filter(
+    (fila) => !fila.querySelector('input[analytics-id$="gradePill.gradableContent.input"]')
+  ).length;
 }
 """
 
@@ -252,9 +296,19 @@ def _esperar_filas_renderizadas(pagina):
     """
     for _ in range(4):
         if pagina.locator(SELECTOR_PLACEHOLDER_FILA).count() == 0:
-            return
+            break
         pagina.mouse.wheel(0, 4000)
         pagina.wait_for_timeout(600)
+
+    # En el diseño nuevo (tabla) las filas aparecen antes que sus intentos:
+    # al principio todas dicen "Sin entregas" y no tienen casilla de nota.
+    # Visto en vivo: leerlas en ese momento daba la primera página entera
+    # sin notas. Se espera a que cada fila tenga su casilla.
+    for _ in range(60):
+        pendientes = pagina.evaluate(JS_FILAS_SIN_CASILLA_DE_NOTA)
+        if pendientes == 0:
+            return
+        pagina.wait_for_timeout(250)
 
 
 def _leer_pagina_de_alumnos(pagina) -> list:
@@ -263,10 +317,10 @@ def _leer_pagina_de_alumnos(pagina) -> list:
 
 
 def _id_primer_alumno(pagina):
-    filas = pagina.locator(SELECTOR_FILA_ALUMNO)
-    if filas.count() == 0:
-        return None
-    return filas.first.get_attribute("data-student-id")
+    # Se compara por nombre: en la tabla nueva el id de una fila cambia
+    # cuando termina de cargar su intento (del nombre a la clave de entrega).
+    filas = pagina.evaluate(JS_LEER_ALUMNOS, SELECTOR_FILA_ALUMNO)
+    return filas[0].get("alumno") if filas else None
 
 
 def _leer_todas_las_paginas(pagina, notificar) -> list:
